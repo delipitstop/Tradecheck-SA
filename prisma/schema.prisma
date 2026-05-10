@@ -1,0 +1,527 @@
+// TradeCheck SA — Full Prisma Schema
+// PostgreSQL on Neon (serverless)
+// Prisma 7+
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  CUSTOMER
+  TRADESPERSON
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum JobStatus {
+  POSTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum QuoteStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum BookingStatus {
+  REQUESTED
+  ACCEPTED
+  RESCHEDULED
+  CANCELLED
+  COMPLETED
+}
+
+enum SubscriptionPlan {
+  FREE_TRIAL
+  BASIC
+  PRO
+  PREMIUM
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  EXPIRED
+  PAUSED
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum ComplaintStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+enum DocumentType {
+  ID
+  COMPANY_REG
+  PROOF_ADDRESS
+  INSURANCE
+  QUALIFICATION
+  NHBRC
+  PSIRA
+  ELECTRICAL_COC
+  PLUMBING_CERT
+  SOLAR_PV
+  OTHER
+}
+
+enum JobUrgency {
+  LOW
+  MEDIUM
+  HIGH
+  EMERGENCY
+}
+
+enum ReviewStatus {
+  PENDING_MODERATION
+  APPROVED
+  FLAGGED
+}
+
+// ─── Models ──────────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String?
+  firstName    String
+  lastName     String
+  phone        String?
+  role         UserRole @default(CUSTOMER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  accounts Account[]
+  sessions Session[]
+
+  customerProfile     CustomerProfile?
+  tradespersonProfile TradespersonProfile?
+  sentMessages        Message[]        @relation("Sender")
+  receivedMessages    Message[]        @relation("Receiver")
+  notifications       Notification[]
+  adminLogs           AdminActionLog[]
+  paymentsAsCustomer  Payment[]        @relation("PayingCustomer")
+  paymentsAsTradesperson Payment[]     @relation("PayingTradesperson")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─── Customer ──────────────────────────────────────────────────────────────
+
+model CustomerProfile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobs       Job[]
+  reviews    Review[]
+  favourites Favourite[]  @relation("CustomerFavourites")
+  bookings   Booking[]    @relation("BookingsCustomer")
+  complaints Complaint[]  @relation("ComplaintsCustomer")
+}
+
+// ─── Tradesperson ───────────────────────────────────────────────────────────
+
+model TradespersonProfile {
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  businessName       String?
+  tagline           String?
+  description       String?            @db.Text
+  profileImageUrl   String?
+  yearsExperience   Int?
+  emergencyCallout  Boolean            @default(false)
+  workingHours      String?            @db.Text
+  isVerified        Boolean            @default(false)
+  verificationStatus VerificationStatus @default(PENDING)
+  averageRating     Float              @default(0)
+  totalReviews      Int                @default(0)
+  profileViews      Int                @default(0)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  user           User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business       Business?
+  categories     TradespersonCategory[]
+  serviceAreas   ServiceArea[]
+  documents     VerificationDocument[]
+  portfolioItems PortfolioItem[]
+  reviews       Review[]
+  quotes        Quote[]
+  bookings      Booking[]              @relation("BookingsTradesperson")
+  subscriptions Subscription[]
+  favourites    Favourite[]           @relation("TradespersonFavourites")
+  complaints    Complaint[]            @relation("ComplaintsTradesperson")
+}
+
+model Business {
+  id                         String    @id @default(cuid())
+  tradespersonId             String    @unique
+  companyRegistrationNumber  String?
+  vatNumber                  String?
+  taxClearanceUrl            String?
+  nhbrcNumber                String?
+  insuranceProvider          String?
+  insurancePolicyNumber      String?
+  insuranceExpiryDate        DateTime?
+  insuranceDocumentUrl      String?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+
+  tradesperson TradespersonProfile @relation(fields: [tradespersonId], references: [id], onDelete: Cascade)
+}
+
+// ─── Categories ─────────────────────────────────────────────────────────────
+
+model Category {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  slug        String  @unique
+  description String? @db.Text
+  iconUrl     String?
+  isActive    Boolean @default(true)
+  sortOrder   Int     @default(0)
+
+  tradespersonCategories TradespersonCategory[]
+  portfolioItems         PortfolioItem[]
+  jobs                   Job[]
+}
+
+model TradespersonCategory {
+  id            String @id @default(cuid())
+  tradespersonId String
+  categoryId    String
+
+  tradesperson TradespersonProfile @relation(fields: [tradespersonId], references: [id], onDelete: Cascade)
+  category     Category            @relation(fields: [categoryId], references: [id])
+
+  @@unique([tradespersonId, categoryId])
+}
+
+// ─── Locations ─────────────────────────────────────────────────────────────
+
+model ServiceArea {
+  id            String @id @default(cuid())
+  tradespersonId String
+  province      String
+  city          String?
+  suburb        String?
+  postalCode    String?
+
+  tradesperson TradespersonProfile @relation(fields: [tradespersonId], references: [id], onDelete: Cascade)
+}
+
+// ─── Verification Documents ─────────────────────────────────────────────────
+
+model VerificationDocument {
+  id            String             @id @default(cuid())
+  tradespersonId String
+  documentType  DocumentType
+  documentUrl   String
+  status        VerificationStatus @default(PENDING)
+  adminNotes    String?
+  submittedAt   DateTime           @default(now())
+  reviewedAt    DateTime?
+  reviewedBy    String?
+
+  tradesperson TradespersonProfile @relation(fields: [tradespersonId], references: [id], onDelete: Cascade)
+}
+
+// ─── Portfolio ─────────────────────────────────────────────────────────────
+
+model PortfolioItem {
+  id            String   @id @default(cuid())
+  tradespersonId String
+  title         String
+  description   String?  @db.Text
+  imageUrls     String[]
+  videoUrl      String?
+  categoryId    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tradesperson TradespersonProfile @relation(fields: [tradespersonId], references: [id], onDelete: Cascade)
+  category     Category?            @relation(fields: [categoryId], references: [id])
+}
+
+// ─── Jobs ──────────────────────────────────────────────────────────────────
+
+model Job {
+  id                String      @id @default(cuid())
+  customerId        String
+  categoryId        String
+  title             String
+  description       String      @db.Text
+  location          String
+  urgency           JobUrgency @default(MEDIUM)
+  budgetMin         Float?
+  budgetMax         Float?
+  images            String[]
+  status            JobStatus  @default(POSTED)
+  preferredDate     DateTime?
+  contactPreference String    @default("EMAIL")
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  customer    CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  category    Category        @relation(fields: [categoryId], references: [id])
+  quotes      Quote[]
+  reviews     Review[]
+  bookings    Booking[]
+  favourites  Favourite[]     @relation("JobFavourites")
+  complaints  Complaint[]
+  messages    Message[]
+}
+
+// ─── Quotes ─────────────────────────────────────────────────────────────────
+
+model Quote {
+  id                String      @id @default(cuid())
+  jobId             String
+  tradespersonId     String
+  amount            Float
+  message           String?     @db.Text
+  estimatedDuration String?
+  validUntil        DateTime?
+  status            QuoteStatus @default(PENDING)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  job         Job                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  tradesperson TradespersonProfile @relation(fields: [tradespersonId], references: [id], onDelete: Cascade)
+  payments    Payment[]
+}
+
+// ─── Bookings ─────────────────────────────────────────────────────────────
+
+model Booking {
+  id              String        @id @default(cuid())
+  jobId           String
+  tradespersonId  String
+  customerId      String
+  requestedDate  DateTime
+  requestedTime  String?
+  acceptedDate   DateTime?
+  acceptedTime  String?
+  status         BookingStatus @default(REQUESTED)
+  notes          String?       @db.Text
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  job         Job                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  tradesperson TradespersonProfile @relation("BookingsTradesperson", fields: [tradespersonId], references: [id], onDelete: Cascade)
+  customer    CustomerProfile    @relation("BookingsCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+}
+
+// ─── Reviews ─────────────────────────────────────────────────────────────
+
+model Review {
+  id                   String       @id @default(cuid())
+  jobId                String
+  customerId           String
+  tradespersonId       String
+  overallRating        Float
+  workmanshipRating    Float
+  reliabilityRating    Float
+  communicationRating Float
+  valueRating         Float
+  cleanlinessRating   Float
+  wouldRecommend      Boolean
+  writtenReview       String?       @db.Text
+  beforePhotos        String[]
+  afterPhotos         String[]
+  isVerified          Boolean      @default(true)
+  status              ReviewStatus @default(PENDING_MODERATION)
+  reply               String?      @db.Text
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  job         Job                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  customer    CustomerProfile     @relation(fields: [customerId], references: [id])
+  tradesperson TradespersonProfile @relation(fields: [tradespersonId], references: [id], onDelete: Cascade)
+}
+
+// ─── Messages ─────────────────────────────────────────────────────────────
+
+model Message {
+  id          String   @id @default(cuid())
+  senderId   String
+  receiverId String
+  jobId      String?
+  content    String   @db.Text
+  attachments String[]
+  isRead     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  sender   User  @relation("Sender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User @relation("Receiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  job      Job?  @relation(fields: [jobId], references: [id], onDelete: SetNull)
+}
+
+// ─── Payments ─────────────────────────────────────────────────────────────
+
+model Payment {
+  id                   String        @id @default(cuid())
+  quoteId              String?
+  customerId           String
+  tradespersonId       String?
+  amount               Float
+  platformFee          Float         @default(0)
+  netAmount            Float         @default(0)
+  currency             String        @default("ZAR")
+  status               PaymentStatus @default(PENDING)
+  paymentMethod        String?
+  gatewayTransactionId String?
+  gateway              String?
+  isDeposit            Boolean       @default(false)
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  quote        Quote?  @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  customer     User    @relation("PayingCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  tradesperson User?   @relation("PayingTradesperson", fields: [tradespersonId], references: [id], onDelete: SetNull)
+}
+
+// ─── Subscriptions ─────────────────────────────────────────────────────────
+
+model Subscription {
+  id                    String             @id @default(cuid())
+  tradespersonId        String
+  plan                  SubscriptionPlan   @default(FREE_TRIAL)
+  status                SubscriptionStatus @default(ACTIVE)
+  startedAt             DateTime           @default(now())
+  expiresAt             DateTime?
+  cancelledAt           DateTime?
+  renewalDate           DateTime?
+  failedPaymentAttempts Int                @default(0)
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  tradesperson TradespersonProfile @relation(fields: [tradespersonId], references: [id], onDelete: Cascade)
+}
+
+// ─── Complaints ────────────────────────────────────────────────────────────
+
+model Complaint {
+  id             String          @id @default(cuid())
+  jobId          String?
+  customerId     String
+  tradespersonId String
+  subject        String
+  description   String          @db.Text
+  status        ComplaintStatus @default(OPEN)
+  adminNotes    String?
+  resolution    String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  job         Job?               @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  customer    CustomerProfile    @relation("ComplaintsCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  tradesperson TradespersonProfile @relation("ComplaintsTradesperson", fields: [tradespersonId], references: [id], onDelete: Cascade)
+}
+
+// ─── Favourites ─────────────────────────────────────────────────────────────
+
+model Favourite {
+  id             String   @id @default(cuid())
+  customerId     String
+  tradespersonId String
+  createdAt      DateTime @default(now())
+
+  customer    CustomerProfile    @relation("CustomerFavourites", fields: [customerId], references: [id], onDelete: Cascade)
+  tradesperson TradespersonProfile @relation("TradespersonFavourites", fields: [tradespersonId], references: [id], onDelete: Cascade)
+  job          Job?              @relation("JobFavourites", fields: [jobId], references: [id], onDelete: Cascade)
+  jobId        String?
+}
+
+// ─── Notifications ────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String   @default("IN_APP")
+  title     String
+  message   String   @db.Text
+  isRead    Boolean @default(false)
+  actionUrl String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ─── Admin Action Log ───────────────────────────────────────────────────────
+
+model AdminActionLog {
+  id           String   @id @default(cuid())
+  adminId      String
+  action       String
+  targetUserId String?
+  targetEntity String?
+  entityId     String?
+  details      String?  @db.Text
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+
+  admin User @relation(fields: [adminId], references: [id], onDelete: Cascade)
+}
